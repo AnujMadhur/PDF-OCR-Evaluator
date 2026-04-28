@@ -1,0 +1,658 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>PDF OCR Evaluator</title>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<style>
+  :root {
+    --bg: #0b0c0f;
+    --surface: #13151a;
+    --surface2: #1c1f27;
+    --border: #2a2d38;
+    --accent: #e8ff47;
+    --accent2: #47c4ff;
+    --accent3: #ff6b47;
+    --text: #f0f2f5;
+    --muted: #6b7280;
+    --good: #4ade80;
+    --warn: #facc15;
+    --bad: #f87171;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Syne', sans-serif;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* ── Grid background ── */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background-image:
+      linear-gradient(rgba(232,255,71,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(232,255,71,0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .wrapper {
+    position: relative;
+    z-index: 1;
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 40px 24px 80px;
+  }
+
+  /* ── Header ── */
+  header {
+    display: flex;
+    align-items: baseline;
+    gap: 16px;
+    margin-bottom: 56px;
+  }
+  .logo-tag {
+    background: var(--accent);
+    color: #000;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    padding: 4px 10px;
+    border-radius: 4px;
+  }
+  h1 {
+    font-size: clamp(28px, 5vw, 42px);
+    font-weight: 800;
+    letter-spacing: -0.02em;
+  }
+  h1 span { color: var(--accent); }
+  .subtitle {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    color: var(--muted);
+    margin-top: 6px;
+    letter-spacing: 0.05em;
+  }
+
+  /* ── Cards ── */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 28px 32px;
+    margin-bottom: 24px;
+    transition: border-color 0.2s;
+  }
+  .card:hover { border-color: #3a3d4a; }
+
+  .card-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 20px;
+  }
+  .step-badge {
+    width: 28px; height: 28px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: #000;
+    font-size: 13px;
+    font-weight: 800;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+  }
+  .card-title { font-size: 17px; font-weight: 700; }
+
+  /* ── Upload zone ── */
+  .upload-zone {
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    padding: 48px 24px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.2s, background 0.2s;
+    position: relative;
+  }
+  .upload-zone:hover, .upload-zone.drag-over {
+    border-color: var(--accent);
+    background: rgba(232,255,71,0.04);
+  }
+  .upload-zone input[type="file"] {
+    position: absolute; inset: 0;
+    opacity: 0; cursor: pointer;
+    width: 100%; height: 100%;
+  }
+  .upload-icon { font-size: 36px; margin-bottom: 12px; }
+  .upload-zone p { color: var(--muted); font-size: 14px; }
+  .upload-zone strong { color: var(--accent2); }
+  .file-chosen {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    color: var(--accent);
+    margin-top: 10px;
+    display: none;
+  }
+
+  /* ── Textarea ── */
+  textarea {
+    width: 100%;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    color: var(--text);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    line-height: 1.7;
+    padding: 16px;
+    resize: vertical;
+    min-height: 160px;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+  textarea:focus { border-color: var(--accent2); }
+  textarea::placeholder { color: var(--muted); }
+  .textarea-label {
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 8px;
+    display: block;
+  }
+
+  /* ── Buttons ── */
+  .btn {
+    border: none;
+    border-radius: 10px;
+    cursor: pointer;
+    font-family: 'Syne', sans-serif;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    transition: transform 0.15s, box-shadow 0.15s, opacity 0.15s;
+  }
+  .btn:active { transform: scale(0.97); }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn-primary {
+    background: var(--accent);
+    color: #000;
+    font-size: 15px;
+    padding: 14px 32px;
+  }
+  .btn-primary:hover:not(:disabled) {
+    box-shadow: 0 0 24px rgba(232,255,71,0.4);
+  }
+  .btn-secondary {
+    background: var(--surface2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    font-size: 14px;
+    padding: 10px 20px;
+  }
+  .btn-secondary:hover:not(:disabled) { border-color: var(--accent2); }
+
+  .actions { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 16px; }
+
+  /* ── Status ── */
+  .status-bar {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    padding: 10px 16px;
+    border-radius: 8px;
+    margin-top: 12px;
+    display: none;
+  }
+  .status-bar.info    { background: rgba(71,196,255,0.1); color: var(--accent2); border: 1px solid rgba(71,196,255,0.2); }
+  .status-bar.success { background: rgba(74,222,128,0.1); color: var(--good);    border: 1px solid rgba(74,222,128,0.2); }
+  .status-bar.error   { background: rgba(248,113,113,0.1);color: var(--bad);     border: 1px solid rgba(248,113,113,0.2); }
+  .status-bar.visible { display: block; }
+
+  /* ── Spinner ── */
+  .spinner {
+    display: inline-block;
+    width: 14px; height: 14px;
+    border: 2px solid currentColor;
+    border-top-color: transparent;
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+    vertical-align: middle;
+    margin-right: 6px;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ── Results ── */
+  #results { display: none; }
+
+  .score-hero {
+    background: linear-gradient(135deg, var(--surface) 0%, var(--surface2) 100%);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 40px 32px;
+    text-align: center;
+    margin-bottom: 24px;
+    position: relative;
+    overflow: hidden;
+  }
+  .score-hero::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(ellipse 60% 40% at 50% 0%, rgba(232,255,71,0.07), transparent);
+    pointer-events: none;
+  }
+  .score-label {
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 8px;
+  }
+  .score-number {
+    font-size: clamp(56px, 10vw, 88px);
+    font-weight: 800;
+    letter-spacing: -0.04em;
+    line-height: 1;
+    transition: color 0.5s;
+  }
+  .score-suffix { font-size: 0.4em; vertical-align: super; }
+  .score-interp {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 14px;
+    color: var(--muted);
+    margin-top: 12px;
+  }
+  .method-badge {
+    display: inline-block;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    padding: 4px 10px;
+    border-radius: 20px;
+    margin-top: 16px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    color: var(--accent2);
+  }
+
+  /* ── Metrics grid ── */
+  .metrics-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 14px;
+    margin-bottom: 24px;
+  }
+  .metric-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px 20px;
+    position: relative;
+    overflow: hidden;
+  }
+  .metric-card::after {
+    content: '';
+    position: absolute;
+    bottom: 0; left: 0; right: 0;
+    height: 3px;
+    border-radius: 0 0 12px 12px;
+  }
+  .metric-card.good::after  { background: var(--good); }
+  .metric-card.warn::after  { background: var(--warn); }
+  .metric-card.bad::after   { background: var(--bad); }
+
+  .metric-name {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 6px;
+  }
+  .metric-value {
+    font-size: 28px;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    font-variant-numeric: tabular-nums;
+  }
+  .metric-pct { font-size: 0.55em; }
+
+  /* ── Extracted text panel ── */
+  .text-compare {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin-bottom: 24px;
+  }
+  @media (max-width: 600px) { .text-compare { grid-template-columns: 1fr; } }
+  .text-panel-title {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 8px;
+  }
+  .text-display {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    line-height: 1.75;
+    color: #c9d0da;
+    max-height: 220px;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .text-display::-webkit-scrollbar { width: 4px; }
+  .text-display::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+  /* ── Section title ── */
+  .section-title {
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 14px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .section-title::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--border);
+  }
+
+  /* ── Reset ── */
+  .reset-row {
+    text-align: center;
+    margin-top: 16px;
+  }
+</style>
+</head>
+<body>
+<div class="wrapper">
+
+  <header>
+    <div>
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px;">
+        <span class="logo-tag">OCR Lab</span>
+      </div>
+      <h1>PDF <span>Extraction</span> Evaluator</h1>
+      <p class="subtitle">// upload → extract → score → analyse</p>
+    </div>
+  </header>
+
+  <!-- Step 1: Upload PDF -->
+  <div class="card">
+    <div class="card-header">
+      <div class="step-badge">1</div>
+      <span class="card-title">Upload your PDF</span>
+    </div>
+    <div class="upload-zone" id="uploadZone">
+      <input type="file" id="pdfInput" accept=".pdf" />
+      <div class="upload-icon">📄</div>
+      <p>Drag & drop a PDF here or <strong>click to browse</strong></p>
+      <p style="margin-top:4px;font-size:12px;">Supports typed and handwritten PDFs</p>
+      <div class="file-chosen" id="fileChosen"></div>
+    </div>
+    <div class="actions">
+      <button class="btn btn-primary" id="extractBtn" disabled onclick="extractPDF()">
+        Extract Text
+      </button>
+    </div>
+    <div class="status-bar" id="extractStatus"></div>
+  </div>
+
+  <!-- Step 2: Extracted Text + Ground Truth -->
+  <div class="card">
+    <div class="card-header">
+      <div class="step-badge">2</div>
+      <span class="card-title">Review & Compare</span>
+    </div>
+
+    <span class="textarea-label">Extracted Text (auto-filled after extraction)</span>
+    <textarea id="extractedText" placeholder="Extracted text will appear here after Step 1…" rows="7"></textarea>
+
+    <div style="height:20px;"></div>
+
+    <span class="textarea-label">Ground Truth Text (paste the correct/expected text here)</span>
+    <textarea id="groundTruth" placeholder="Paste the actual correct text from your PDF here…" rows="7"></textarea>
+
+    <div class="actions">
+      <button class="btn btn-primary" id="evalBtn" onclick="runEvaluation()">
+        Calculate Scores
+      </button>
+      <button class="btn btn-secondary" onclick="clearAll()">Clear All</button>
+    </div>
+    <div class="status-bar" id="evalStatus"></div>
+  </div>
+
+  <!-- Results -->
+  <div id="results">
+
+    <!-- Final Score Hero -->
+    <div class="score-hero">
+      <div class="score-label">Overall Extraction Accuracy</div>
+      <div class="score-number" id="finalScore">—<span class="score-suffix">%</span></div>
+      <div class="score-interp" id="scoreInterp">—</div>
+      <div class="method-badge" id="methodBadge">method: —</div>
+    </div>
+
+    <!-- Metrics breakdown -->
+    <div class="section-title">Detailed Metrics</div>
+    <div class="metrics-grid" id="metricsGrid"></div>
+
+    <!-- Text comparison -->
+    <div class="section-title">Text Comparison</div>
+    <div class="text-compare">
+      <div>
+        <div class="text-panel-title">📤 Extracted Text</div>
+        <div class="text-display" id="displayExtracted"></div>
+      </div>
+      <div>
+        <div class="text-panel-title">✅ Ground Truth</div>
+        <div class="text-display" id="displayGround"></div>
+      </div>
+    </div>
+
+    <div class="reset-row">
+      <button class="btn btn-secondary" onclick="clearAll()">↩ Start Over</button>
+    </div>
+  </div>
+
+</div>
+
+<script>
+  const API = '';   // same origin
+
+  // ── file selection ──────────────────────────────────────────────────
+  const pdfInput   = document.getElementById('pdfInput');
+  const fileChosen = document.getElementById('fileChosen');
+  const extractBtn = document.getElementById('extractBtn');
+  const uploadZone = document.getElementById('uploadZone');
+
+  pdfInput.addEventListener('change', () => {
+    if (pdfInput.files.length) {
+      fileChosen.textContent = '✓ ' + pdfInput.files[0].name;
+      fileChosen.style.display = 'block';
+      extractBtn.disabled = false;
+    }
+  });
+
+  uploadZone.addEventListener('dragover', e => { e.preventDefault(); uploadZone.classList.add('drag-over'); });
+  uploadZone.addEventListener('dragleave', () => uploadZone.classList.remove('drag-over'));
+  uploadZone.addEventListener('drop', e => {
+    e.preventDefault();
+    uploadZone.classList.remove('drag-over');
+    const f = e.dataTransfer.files[0];
+    if (f && f.name.endsWith('.pdf')) {
+      const dt = new DataTransfer();
+      dt.items.add(f);
+      pdfInput.files = dt.files;
+      pdfInput.dispatchEvent(new Event('change'));
+    }
+  });
+
+  // ── extract ─────────────────────────────────────────────────────────
+  async function extractPDF() {
+    const file = pdfInput.files[0];
+    if (!file) return;
+
+    const status = document.getElementById('extractStatus');
+    setStatus(status, 'info', '<span class="spinner"></span> Extracting text from PDF…');
+    extractBtn.disabled = true;
+
+    const form = new FormData();
+    form.append('file', file);
+
+    try {
+      const res  = await fetch(`${API}/extract`, { method: 'POST', body: form });
+      const data = await res.json();
+
+      if (!res.ok) throw new Error(data.detail || 'Extraction failed');
+
+      document.getElementById('extractedText').value = data.extracted_text;
+
+      const method = data.method_used === 'digital'
+        ? '⚡ Digital text (PyMuPDF)'
+        : data.method_used === 'ocr' ? '🔍 Scanned/Handwritten (Tesseract)'
+        : '🔍 Fallback OCR (Tesseract)';
+
+      setStatus(status, 'success',
+        `✓ Extracted ${data.char_count.toLocaleString()} characters from ${data.page_count} page(s) — ${method}`
+      );
+      window._extractionMeta = data;
+
+    } catch (err) {
+      setStatus(status, 'error', '✗ ' + err.message);
+    } finally {
+      extractBtn.disabled = false;
+    }
+  }
+
+  // ── evaluate ─────────────────────────────────────────────────────────
+  async function runEvaluation() {
+    const extracted   = document.getElementById('extractedText').value.trim();
+    const groundTruth = document.getElementById('groundTruth').value.trim();
+    const status      = document.getElementById('evalStatus');
+
+    if (!extracted)   return setStatus(status, 'error', '✗ Extracted text is empty. Run extraction first.');
+    if (!groundTruth) return setStatus(status, 'error', '✗ Please paste the ground truth text.');
+
+    setStatus(status, 'info', '<span class="spinner"></span> Computing metrics…');
+    document.getElementById('evalBtn').disabled = true;
+
+    const form = new FormData();
+    form.append('extracted_text', extracted);
+    form.append('ground_truth',   groundTruth);
+
+    try {
+      const res  = await fetch(`${API}/evaluate`, { method: 'POST', body: form });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || 'Evaluation failed');
+
+      renderResults(data, extracted, groundTruth);
+      setStatus(status, 'success', '✓ Evaluation complete!');
+
+    } catch (err) {
+      setStatus(status, 'error', '✗ ' + err.message);
+    } finally {
+      document.getElementById('evalBtn').disabled = false;
+    }
+  }
+
+  // ── render ───────────────────────────────────────────────────────────
+  function renderResults(data, extracted, groundTruth) {
+    const score = data.final_score;
+
+    // Hero
+    const el = document.getElementById('finalScore');
+    el.innerHTML = `${score}<span class="score-suffix">%</span>`;
+    el.style.color = scoreColor(score);
+    document.getElementById('scoreInterp').textContent = data.interpretation;
+
+    const meta   = window._extractionMeta || {};
+    const method = meta.method_used === 'digital' ? 'PyMuPDF (digital)'
+                 : meta.method_used === 'ocr'     ? 'Tesseract OCR'
+                 : meta.method_used === 'ocr_fallback' ? 'Tesseract OCR (fallback)'
+                 : 'unknown';
+    document.getElementById('methodBadge').textContent = `method: ${method}`;
+
+    // Metrics grid
+    const grid = document.getElementById('metricsGrid');
+    grid.innerHTML = '';
+
+    const labels = {
+      char_accuracy:  ['Char Accuracy',  'Exact character match rate'],
+      char_precision: ['Char Precision', 'Precision at character level'],
+      char_recall:    ['Char Recall',    'Recall at character level'],
+      word_precision: ['Word Precision', 'Exact word precision'],
+      word_recall:    ['Word Recall',    'Word recall'],
+      word_f1:        ['Word F1',        'Harmonic mean of word P&R'],
+      bleu:           ['BLEU',           'N-gram precision score'],
+      rouge1_f:       ['ROUGE-1',        'Unigram overlap (F1)'],
+      rouge2_f:       ['ROUGE-2',        'Bigram overlap (F1)'],
+      rougeL_f:       ['ROUGE-L',        'Longest common subsequence'],
+      meteor:         ['METEOR',         'Semantic + synonym aware'],
+    };
+
+    for (const [key, [name]] of Object.entries(labels)) {
+      const val = data.metrics[key];
+      const cls = val >= 70 ? 'good' : val >= 40 ? 'warn' : 'bad';
+      grid.innerHTML += `
+        <div class="metric-card ${cls}">
+          <div class="metric-name">${name}</div>
+          <div class="metric-value" style="color:${scoreColor(val)}">${val}<span class="metric-pct">%</span></div>
+        </div>`;
+    }
+
+    // Text comparison
+    document.getElementById('displayExtracted').textContent = extracted;
+    document.getElementById('displayGround').textContent    = groundTruth;
+
+    document.getElementById('results').style.display = 'block';
+    document.getElementById('results').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  // ── helpers ──────────────────────────────────────────────────────────
+  function scoreColor(v) {
+    if (v >= 70) return 'var(--good)';
+    if (v >= 40) return 'var(--warn)';
+    return 'var(--bad)';
+  }
+
+  function setStatus(el, type, html) {
+    el.className = `status-bar ${type} visible`;
+    el.innerHTML = html;
+  }
+
+  function clearAll() {
+    pdfInput.value = '';
+    fileChosen.style.display = 'none';
+    fileChosen.textContent = '';
+    extractBtn.disabled = true;
+    document.getElementById('extractedText').value = '';
+    document.getElementById('groundTruth').value = '';
+    document.getElementById('extractStatus').className = 'status-bar';
+    document.getElementById('evalStatus').className    = 'status-bar';
+    document.getElementById('results').style.display   = 'none';
+    window._extractionMeta = null;
+  }
+</script>
+</body>
+</html>
